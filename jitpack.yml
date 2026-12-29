@@ -1,2 +1,5 @@
 jdk:
   - openjdk17
+# Sin esto, JitPack intenta bajar Maven 3.6.3 de un espejo que ya no lo tiene
+install:
+  - mvn -B -ntp install -DskipTests

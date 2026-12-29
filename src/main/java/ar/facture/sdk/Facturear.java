@@ -27,7 +27,7 @@ import java.util.concurrent.TimeoutException;
  * emite de verdad. Se puede compartir entre hilos.
  */
 public final class Facturear {
-    public static final String VERSION = "0.1.0";
+    public static final String VERSION = "0.1.1";
     private static final double MAX_WAIT_SECONDS = 60;
 
     private final String apiKey;

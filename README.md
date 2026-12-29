@@ -25,7 +25,7 @@ Necesita Java 11 o más nuevo. Se instala desde GitHub con [JitPack](https://jit
   <dependency>
     <groupId>com.github.facturear</groupId>
     <artifactId>facturear-java</artifactId>
-    <version>v0.1.0</version>
+    <version>v0.1.1</version>
   </dependency>
 </dependencies>
 ```
@@ -39,7 +39,7 @@ repositories {
 }
 
 dependencies {
-    implementation("com.github.facturear:facturear-java:v0.1.0")
+    implementation("com.github.facturear:facturear-java:v0.1.1")
 }
 ```
 

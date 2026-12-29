@@ -4,7 +4,7 @@
 
   <groupId>ar.facture</groupId>
   <artifactId>facturear</artifactId>
-  <version>0.1.1</version>
+  <version>0.2.0</version>
 
   <name>facturear</name>
   <description>SDK de facture.ar: facturas electrónicas de ARCA (ex AFIP) con CAE desde Java.</description>
@@ -30,7 +30,7 @@
   </issueManagement>
 
   <properties>
-    <maven.compiler.release>11</maven.compiler.release>
+    <maven.compiler.release>8</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
   </properties>
 
@@ -39,6 +39,12 @@
       <groupId>com.fasterxml.jackson.core</groupId>
       <artifactId>jackson-databind</artifactId>
       <version>2.21.10</version>
+    </dependency>
+    <!-- 4.x a propósito: comparte coordenadas con el OkHttp 3 o 4 que ya tenga la aplicación, así no quedan dos juntos -->
+    <dependency>
+      <groupId>com.squareup.okhttp3</groupId>
+      <artifactId>okhttp</artifactId>
+      <version>4.12.0</version>
     </dependency>
     <dependency>
       <groupId>org.junit.jupiter</groupId>
@@ -53,6 +59,12 @@
       <plugin>
         <artifactId>maven-compiler-plugin</artifactId>
         <version>3.16.0</version>
+        <configuration>
+          <compilerArgs>
+            <!-- Los JDK nuevos avisan que Java 8 es viejo -->
+            <arg>-Xlint:-options</arg>
+          </compilerArgs>
+        </configuration>
       </plugin>
       <plugin>
         <artifactId>maven-surefire-plugin</artifactId>

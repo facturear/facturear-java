@@ -1,7 +1,6 @@
 package ar.facture.sdk;
 
 import java.io.IOException;
-import java.net.http.HttpResponse;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -17,11 +16,11 @@ public final class Webhooks {
     }
 
     public List<Webhook> list() {
-        HttpResponse<byte[]> response = client.request("GET", PATH, null, null, null, "application/json");
+        ApiResponse response = client.request("GET", PATH, null, null, null, "application/json");
         try {
-            return Json.list(response.body()).stream().map(Webhook::new).collect(Collectors.toList());
+            return Json.list(response.getBody()).stream().map(Webhook::new).collect(Collectors.toList());
         } catch (IOException cause) {
-            throw Facturear.notJson(response, null, cause);
+            throw client.notJson(response, null, cause);
         }
     }
 

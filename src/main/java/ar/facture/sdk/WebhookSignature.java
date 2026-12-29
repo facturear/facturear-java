@@ -20,7 +20,7 @@ final class WebhookSignature {
         String timestamp = null;
         List<String> received = new ArrayList<>();
         for (String part : (signature == null ? "" : signature).split(",")) {
-            String[] pair = part.strip().split("=", 2);
+            String[] pair = part.trim().split("=", 2);
             if (pair.length < 2 || pair[1].isEmpty()) continue;
             if (pair[0].equals("t") && pair[1].matches("[0-9]{1,18}")) timestamp = pair[1];
             if (pair[0].equals("v1")) received.add(pair[1]);

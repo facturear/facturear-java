@@ -1,8 +1,8 @@
 package ar.facture.sdk;
 
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -72,13 +72,13 @@ public final class Invoices {
 
     /** El PDF del comprobante. */
     public byte[] pdf(String id) {
-        return client.request("GET", path(id) + "/pdf", Map.of("download", true), null, null, "application/pdf").body();
+        return client.request("GET", path(id) + "/pdf", Collections.singletonMap("download", true), null, null, "application/pdf").getBody();
     }
 
     /** La respuesta de ARCA en XML. */
     public String xml(String id) {
-        HttpResponse<byte[]> response = client.request("GET", path(id) + "/xml", null, null, null, "application/xml");
-        return new String(response.body(), StandardCharsets.UTF_8);
+        ApiResponse response = client.request("GET", path(id) + "/xml", null, null, null, "application/xml");
+        return new String(response.getBody(), StandardCharsets.UTF_8);
     }
 
     /** Manda el PDF por mail, a entre 1 y 5 direcciones. */

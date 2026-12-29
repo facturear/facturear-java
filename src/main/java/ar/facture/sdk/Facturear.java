@@ -1,40 +1,34 @@
 package ar.facture.sdk;
 
 import java.io.IOException;
+import java.io.UnsupportedEncodingException;
 import java.net.URI;
 import java.net.URLEncoder;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpRequest.BodyPublishers;
-import java.net.http.HttpResponse;
-import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ThreadLocalRandom;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
+import okhttp3.Request;
 
 /**
  * Cliente de la API de facture.ar. La clave define el entorno: {@code test_sk_} prueba, {@code prod_sk_}
  * emite de verdad. Se puede compartir entre hilos.
  */
 public final class Facturear {
-    public static final String VERSION = "0.1.1";
+    public static final String VERSION = "0.2.0";
     private static final double MAX_WAIT_SECONDS = 60;
 
     private final String apiKey;
     private final String baseUrl;
     private final Duration timeout;
     private final int maxRetries;
-    private final HttpClient http;
     private final Invoices invoices = new Invoices(this);
     private final Batches batches = new Batches(this);
     private final Webhooks webhooks = new Webhooks(this);
@@ -50,18 +44,17 @@ public final class Facturear {
 
     private Facturear(Builder options) {
         String key = options.apiKey != null ? options.apiKey : System.getenv("FACTUREAR_API_KEY");
-        if (key == null || key.isBlank()) {
+        if (key == null || key.trim().isEmpty()) {
             throw new FacturearException("Falta la API key. Creala en https://www.facture.ar/app/api-keys y pasala en apiKey o en FACTUREAR_API_KEY.");
         }
-        apiKey = key.strip();
+        apiKey = key.trim();
         if (!isPrintableAscii(apiKey)) {
             throw new FacturearException("La API key tiene caracteres inválidos. Copiala de nuevo de https://www.facture.ar/app/api-keys.");
         }
         baseUrl = options.baseUrl.replaceAll("/+$", "");
         timeout = options.timeout;
         maxRetries = options.maxRetries;
-        // Sin redirecciones: la clave no puede terminar en otro servidor
-        http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).connectTimeout(timeout).build();
+        if (timeout.isZero() || timeout.isNegative()) throw new IllegalArgumentException("timeout tiene que ser mayor a cero");
     }
 
     public static Builder builder() {
@@ -131,16 +124,16 @@ public final class Facturear {
     /** Por qué falló un ítem de un lote. */
     public static List<String> errorMessagesOf(BatchItem item) {
         Map<String, Object> response = item.getResponseBody();
-        if (response == null) return List.of();
+        if (response == null) return Collections.emptyList();
         Object reason = response.get("errorMessages");
-        if (reason == null || List.of().equals(reason)) reason = response.get("error");
+        if (reason == null || Collections.emptyList().equals(reason)) reason = response.get("error");
         if (reason instanceof List) {
             List<String> messages = new ArrayList<>();
             for (Object entry : (List<?>) reason) messages.add(entry instanceof String ? (String) entry : Json.text(entry));
             return messages;
         }
-        if (reason == null || reason.equals("")) return List.of();
-        return List.of(reason instanceof String ? (String) reason : Json.text(reason));
+        if (reason == null || reason.equals("")) return Collections.emptyList();
+        return Collections.singletonList(reason instanceof String ? (String) reason : Json.text(reason));
     }
 
     /**
@@ -175,27 +168,30 @@ public final class Facturear {
      * @param body se manda como JSON; null para no mandar cuerpo
      * @param idempotencyKey puede ser null: en ese caso un POST no se reintenta ante un corte o un 5xx
      */
-    public HttpResponse<byte[]> request(String method, String path, Map<String, ?> query, Object body, String idempotencyKey, String accept) {
+    public ApiResponse request(String method, String path, Map<String, ?> query, Object body, String idempotencyKey, String accept) {
+        method = method.toUpperCase(Locale.ROOT);
         if (idempotencyKey != null && (idempotencyKey.length() > 255 || !isPrintableAscii(idempotencyKey))) {
             throw new FacturearException("La clave de idempotencia tiene que tener entre 1 y 255 caracteres ASCII imprimibles");
         }
         URI uri = URI.create(baseUrl + path + queryString(query));
-        HttpRequest.Builder builder = HttpRequest.newBuilder(uri)
-            .timeout(timeout)
+        Request.Builder builder = new Request.Builder()
+            .url(uri.toString())
             .header("x-api-key", apiKey)
             .header("accept", accept)
             .header("user-agent", "facturear-java/" + VERSION);
         if (body != null) builder.header("content-type", "application/json");
         if (idempotencyKey != null) builder.header("idempotency-key", idempotencyKey);
-        HttpRequest request = builder.method(method, body == null ? BodyPublishers.noBody() : BodyPublishers.ofByteArray(Json.write(body))).build();
+        // GET y HEAD van sin cuerpo; los demás siempre llevan uno, aunque sea vacío
+        boolean empty = body == null && (method.equals("GET") || method.equals("HEAD"));
+        Request request = builder.method(method, empty ? null : new Transport.Body(body == null ? new byte[0] : Json.write(body))).build();
         // Un POST sin clave podría repetir la operación: ese no se reintenta ante un corte o un 5xx
         boolean repeatable = !method.equals("POST") || idempotencyKey != null;
 
         for (int attempt = 0; ; attempt++) {
             boolean last = attempt >= maxRetries;
-            HttpResponse<byte[]> response;
+            ApiResponse response;
             try {
-                response = send(request);
+                response = Transport.send(request, timeout);
             } catch (IOException cause) {
                 if (last || !repeatable) throw new ConnectionException("No hubo respuesta de " + uri.getAuthority(), idempotencyKey, cause);
                 pause(backoff(attempt), idempotencyKey);
@@ -203,33 +199,17 @@ public final class Facturear {
             } catch (InterruptedException cause) {
                 throw interrupted(idempotencyKey, cause);
             }
-            int status = response.statusCode();
+            int status = response.getStatus();
             if (status >= 200 && status < 300) return response;
 
-            Map<String, Object> problem = parseProblem(response.body());
+            Map<String, Object> problem = parseProblem(response.getBody());
             String code = problem.get("code") == null ? "http_" + status : problem.get("code").toString();
-            Double retryAfter = response.headers().firstValue("retry-after").map(Facturear::seconds).orElse(null);
+            Double retryAfter = seconds(response.getHeader("retry-after"));
             boolean retry = (status == 429 && retryAfter != null)
                 || (status == 409 && code.equals("IDEMPOTENCY_KEY_IN_PROGRESS"))
                 || (status >= 500 && repeatable);
             if (last || !retry) throw new ApiException(status, code, message(problem, status), problem, idempotencyKey);
             pause(retryAfter == null ? backoff(attempt) : Math.min(retryAfter, MAX_WAIT_SECONDS), idempotencyKey);
-        }
-    }
-
-    /** HttpRequest.timeout solo cubre hasta los headers: acá el límite vale también para el cuerpo. */
-    private HttpResponse<byte[]> send(HttpRequest request) throws IOException, InterruptedException {
-        CompletableFuture<HttpResponse<byte[]>> future = http.sendAsync(request, BodyHandlers.ofByteArray());
-        try {
-            return future.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
-        } catch (ExecutionException e) {
-            throw e.getCause() instanceof IOException ? (IOException) e.getCause() : new IOException(e.getCause());
-        } catch (TimeoutException e) {
-            future.cancel(true);
-            throw new IOException("Se acabó el tiempo", e);
-        } catch (InterruptedException e) {
-            future.cancel(true);
-            throw e;
         }
     }
 
@@ -239,36 +219,40 @@ public final class Facturear {
 
     Map<String, Object> queue(String method, String path, Object body, String idempotencyKey) {
         String key = idempotencyKey == null ? UUID.randomUUID().toString() : idempotencyKey;
-        HttpResponse<byte[]> response = request(method, path, null, body, key, "application/json");
+        ApiResponse response = request(method, path, null, body, key, "application/json");
         Map<String, Object> queued = decode(response, key);
         queued.put("idempotencyKey", key);
-        queued.put("replayed", response.headers().firstValue("idempotent-replayed").filter("true"::equals).isPresent());
+        queued.put("replayed", "true".equals(response.getHeader("idempotent-replayed")));
         return queued;
     }
 
-    private static Map<String, Object> decode(HttpResponse<byte[]> response, String idempotencyKey) {
+    private Map<String, Object> decode(ApiResponse response, String idempotencyKey) {
         try {
-            return Json.object(response.body());
+            return Json.object(response.getBody());
         } catch (IOException cause) {
             throw notJson(response, idempotencyKey, cause);
         }
     }
 
-    static ApiException notJson(HttpResponse<byte[]> response, String idempotencyKey, IOException cause) {
-        int status = response.statusCode();
-        ApiException error = new ApiException(status, "http_" + status, "La respuesta de " + response.uri().getAuthority() + " no es el JSON esperado", Map.of(), idempotencyKey);
+    ApiException notJson(ApiResponse response, String idempotencyKey, IOException cause) {
+        int status = response.getStatus();
+        ApiException error = new ApiException(status, "http_" + status, "La respuesta de " + URI.create(baseUrl).getAuthority() + " no es el JSON esperado", Collections.emptyMap(), idempotencyKey);
         error.initCause(cause);
         return error;
     }
 
     /** Un id dentro de la ruta. */
     static String segment(String id) {
-        if (id == null || id.isBlank()) throw new IllegalArgumentException("Falta el id");
+        if (id == null || id.trim().isEmpty()) throw new IllegalArgumentException("Falta el id");
         return encode(id);
     }
 
     private static String encode(String value) {
-        return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
+        try {
+            return URLEncoder.encode(value, "UTF-8").replace("+", "%20");
+        } catch (UnsupportedEncodingException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private static String queryString(Map<String, ?> query) {
@@ -282,25 +266,26 @@ public final class Facturear {
     }
 
     private static boolean isPrintableAscii(String value) {
-        return !value.isBlank() && value.chars().allMatch(c -> c >= 0x20 && c <= 0x7e);
+        return !value.trim().isEmpty() && value.chars().allMatch(c -> c >= 0x20 && c <= 0x7e);
     }
 
     private static Map<String, Object> parseProblem(byte[] data) {
         try {
             return Json.object(data);
         } catch (IOException e) {
-            return Map.of();
+            return Collections.emptyMap();
         }
     }
 
     private static String message(Map<String, Object> problem, int status) {
-        for (String field : List.of("detail", "message", "error")) {
+        for (String field : new String[] {"detail", "message", "error"}) {
             if (problem.get(field) != null) return problem.get(field).toString();
         }
         return "HTTP " + status;
     }
 
     private static Double seconds(String value) {
+        if (value == null) return null;
         try {
             double seconds = Double.parseDouble(value);
             return seconds >= 0 ? seconds : null;

@@ -1,5 +1,6 @@
 package ar.facture.sdk;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -15,6 +16,6 @@ public final class InvoicePage extends ApiObject {
 
     public Pagination getPagination() {
         Map<String, Object> pagination = object("pagination");
-        return new Pagination(pagination == null ? Map.of() : pagination);
+        return new Pagination(pagination == null ? Collections.emptyMap() : pagination);
     }
 }

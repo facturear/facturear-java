@@ -49,12 +49,12 @@ public abstract class ApiObject implements Serializable {
     }
 
     List<String> strings(String name) {
-        return raw.get(name) instanceof List ? ((List<?>) raw.get(name)).stream().map(String::valueOf).collect(Collectors.toList()) : List.of();
+        return raw.get(name) instanceof List ? ((List<?>) raw.get(name)).stream().map(String::valueOf).collect(Collectors.toList()) : Collections.emptyList();
     }
 
     @SuppressWarnings("unchecked")
     <T> List<T> objects(String name, Function<Map<String, Object>, T> type) {
-        if (!(raw.get(name) instanceof List)) return List.of();
+        if (!(raw.get(name) instanceof List)) return Collections.emptyList();
         return ((List<Map<String, Object>>) raw.get(name)).stream().map(type).collect(Collectors.toList());
     }
 

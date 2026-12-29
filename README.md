@@ -4,14 +4,14 @@ SDK de [facture.ar](https://www.facture.ar) para Java. Emite facturas electróni
 
 - Sin certificados ni WSAA en tu código: el CUIT se configura una vez en facture.ar.
 - No duplica facturas: cada pedido lleva una `Idempotency-Key` y los reintentos usan la misma.
-- Tipos completos y una sola dependencia, Jackson.
+- Tipos completos y dos dependencias, Jackson y OkHttp.
 - Las pruebas en homologación son gratis y no tienen límite.
 
 *In English: [below](#in-english).*
 
 ## Instalación
 
-Necesita Java 11 o más nuevo. Se instala desde GitHub con [JitPack](https://jitpack.io). En Maven, agregá esto al `pom.xml`:
+Necesita Java 8 o más nuevo. Se instala desde GitHub con [JitPack](https://jitpack.io). En Maven, agregá esto al `pom.xml`:
 
 ```xml
 <repositories>
@@ -25,7 +25,7 @@ Necesita Java 11 o más nuevo. Se instala desde GitHub con [JitPack](https://jit
   <dependency>
     <groupId>com.github.facturear</groupId>
     <artifactId>facturear-java</artifactId>
-    <version>v0.1.1</version>
+    <version>v0.2.0</version>
   </dependency>
 </dependencies>
 ```
@@ -39,7 +39,7 @@ repositories {
 }
 
 dependencies {
-    implementation("com.github.facturear:facturear-java:v0.1.1")
+    implementation("com.github.facturear:facturear-java:v0.2.0")
 }
 ```
 
@@ -73,8 +73,8 @@ api.invoices().createAndWait(new CreateInvoice(12100)
     .clientName("Juan Pérez")
     .impNeto(10000)
     .impIVA(2100)
-    .iva(List.of(new Iva(IvaRate.IVA_21, 10000, 2100)))
-    .emailTo(List.of("cliente@example.com")));
+    .iva(Collections.singletonList(new Iva(IvaRate.IVA_21, 10000, 2100)))
+    .emailTo(Collections.singletonList("cliente@example.com")));
 ```
 
 ## Reintentar sin duplicar
@@ -138,5 +138,7 @@ Java SDK for [facture.ar](https://www.facture.ar): issue Argentine electronic in
 python3 src/test/mock_server.py &   # imita la API; no emite nada
 mvn verify
 ```
+
+Compila para Java 8 con cualquier JDK desde el 8. Los tests corren en Java 8, 11, 17, 21 y 25.
 
 Licencia MIT.
